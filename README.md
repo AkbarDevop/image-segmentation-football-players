@@ -2,7 +2,7 @@
 
 Binary semantic segmentation: given a 1920×1080 football broadcast frame, predict a pixel mask of every player.
 
-This is my first computer-vision project built end to end by hand, one step at a time: from raw annotations to masks, data splitting, augmentation, training, evaluation, error analysis and inference. This README records both the result and **how I learned to build it**, including the mistakes along the way.
+This is my first computer-vision project built end to end by hand, one step at a time: from raw annotations to masks, data splitting, augmentation, training, evaluation, error analysis and inference. Each step is explained in [How the pipeline works](#how-the-pipeline-works).
 
 ## Results
 
@@ -11,7 +11,7 @@ Final model: U-Net with a ResNet34 encoder (ImageNet pretrained), trained for 25
 | Split | Images | IoU | Dice | Precision | Recall |
 |---|---|---|---|---|---|
 | Validation | 76 | 0.8696 | 0.9302 | 0.9172 | 0.9436 |
-| **Test** (run once, at the end) | 78 | **0.8692** | **0.9301** | **0.9177** | **0.9427** |
+| **Test** | 78 | **0.8692** | **0.9301** | **0.9177** | **0.9427** |
 
 Validation and test agree within 0.001 IoU. I did no hyperparameter tuning, so the test split was never used to make a decision.
 
@@ -50,6 +50,32 @@ data/ ──split_data.py──► data_split/{train,val,test}/{images,masks}
                               │
              outputs/last_unet_model.pth ─► evaluate.py / error_analysis.py / inference.py
 ```
+
+### The steps, one by one
+
+**1. Raw annotations to masks** (`prepare_masks.py`)
+The dataset ships as one COCO json file: for each image, a list of polygons (one per player). A segmentation model needs a mask image instead, so for every frame I create an empty 1080×1920 array and fill each player's polygon with 1 using OpenCV `fillPoly`. The result is a PNG with the same name as the image: 0 is background, 1 is player.
+
+**2. Data splitting** (`split_data.py`)
+The images and masks are split 70 / 15 / 15 into train, validation and test with `split-folders`. Train is the only data the model learns from. Validation is for decisions (checking progress, looking at errors). Test is touched once at the very end for the final number. Image and mask keep the same filename, so they stay paired.
+
+**3. Augmentation** (`transforms.py`, with Albumentations)
+Training images are randomly altered every time they are loaded, so the model sees many variations of a small dataset: horizontal flips, small rotations/zoom/shifts, brightness and contrast changes, stadium shadows, hue changes, motion blur and small black patches that imitate players hiding each other. Geometric changes are applied to the image and the mask together so they stay aligned; masks are resized with nearest-neighbour so they stay exactly 0 or 1. Validation, test and inference use no random steps, only resize, normalize and tensor conversion.
+
+**4. Dataset and DataLoader** (`dataset.py`)
+`get_paths(split)` builds the list of image and mask files for a split and checks that every image has a mask. `SegmentationDataset` reads one image (RGB) and its mask (grayscale), applies the transform, and returns the pair as tensors. The DataLoader groups them into batches and shuffles them for training.
+
+**5. Training** (`model.py`, `train.py`)
+The model is a U-Net: an encoder (ResNet34, starting from ImageNet weights) that extracts features and shrinks the image, and a decoder that rebuilds a full-size mask, one score per pixel. The loss is Dice loss, which measures how much the predicted and true player areas overlap. In each step the loop predicts a batch, measures the loss, computes gradients (`backward`) and lets AdamW update the weights. The latest weights are saved after every epoch.
+
+**6. Evaluation** (`metrics.py`, `evaluate.py`)
+The model's scores are turned into probabilities (sigmoid) and thresholded at 0.5 to get a 0/1 mask. For every pixel I count true positives, false positives and false negatives over the whole split, then compute IoU, Dice, precision and recall once from the totals. Accuracy is not used: players cover only about 2% of the pixels, so predicting "background" everywhere would already score about 98%.
+
+**7. Error analysis** (`error_analysis.py`, `visualize.py`)
+Averages hide where a model fails, so I score every image on its own, rank them by IoU and plot the worst and best ones: image, ground truth, prediction and an error map (green correct, red extra, blue missed). This is how I found that part of the remaining error comes from wrong labels, not from the model.
+
+**8. Inference** (`inference.py`)
+One image goes through the same resize and normalize as validation, the model predicts, and the probability map is scaled back up to the original 1080×1920 size and thresholded into a mask. The script saves the mask and an overlay (players tinted green) on the original frame.
 
 ### Libraries and what I used each for
 
@@ -105,35 +131,6 @@ python3 inference.py path/to/frame.jpg   # overlay + mask in outputs/inference/
 ```
 
 Tested with Python 3.14 on macOS (Apple Silicon). Versions are pinned in `requirements.txt`.
-
-## How I built it (my learning path)
-
-I followed the structure of the Ultralytics "steps of a CV project" guide and worked through each step by hand instead of copying a finished repo.
-
-1. **Understand the data.** Read the COCO annotation format and turned polygons into binary masks with OpenCV `fillPoly`. Learned that image and mask must stay paired by filename.
-2. **Split the data.** 70/15/15 with `split-folders`. Learned the point of each split: train updates weights, val is for decisions, test is a single final number.
-3. **Augmentation with Albumentations.** Learned that geometric transforms must be applied to image and mask together, and that masks need nearest-neighbour interpolation so they stay 0/1. Chose football-specific augmentations (stadium shadows, motion blur, crowded-player dropout).
-4. **Dataset and DataLoader.** Wrote a custom `Dataset` (`__len__`, `__getitem__`), learned about tensor shapes (`[B,3,H,W]` images, `[B,1,H,W]` masks) and why masks need a channel dimension for the loss.
-5. **Model.** Used `segmentation-models-pytorch` for a U-Net with a pretrained ResNet34 encoder. Learned what a transfer-learning encoder is and why inference builds the model with no pretrained weights.
-6. **Training loop.** `zero_grad` → forward → loss → `backward` → `step`, `model.train()` vs `model.eval()`, `torch.no_grad()`.
-7. **Evaluation.** Implemented IoU, Dice, precision and recall from TP/FP/FN counts accumulated over the whole set (not averaged per batch). Learned why pixel accuracy is misleading when players are only ~2% of the pixels.
-8. **Error analysis.** Scored each image separately, ranked them and plotted ground truth next to prediction with a false-positive/false-negative map. This is how I found the labelling errors.
-9. **Test set, once.** Fixed everything on val first, then ran the test split a single time.
-10. **Inference.** One image in, mask mapped back to the original 1080p size, overlay saved.
-11. **Refactor.** Moved constants into `config.py`, split code into reusable modules and scripts, and pinned dependencies.
-
-### Mistakes that taught me the most
-
-- **A single trailing comma** after a list made it a tuple containing the list (`x = [...],`). `cv2.imread` then failed with a confusing type error. Lesson: print `type()` and `len()` of what you pass in.
-- **Keyword names must match the function's parameters**, and I was passing folder strings where lists of file paths were expected. Indexing a string gives single letters, which is why OpenCV tried to open files named `a`, `s`, `p`.
-- **macOS DataLoader workers re-import the script**, so training code at module level caused a "start a new process before bootstrapping" crash. Fixed with `num_workers=0`, then `main()` plus `if __name__ == "__main__":`.
-- **The process was killed (out of memory)** at full 1080×1920 resolution, and later training took over an hour because a resize back up to 1080p was left in the pipeline. Input size is the biggest lever on speed and memory.
-- **CUDA-only device check.** A Mac has no CUDA, so it silently trained on the CPU. Apple's GPU is `mps`.
-- **Weights not saved.** The `torch.save` line was in my editor but not saved to disk, and I had created an empty `.pth` by hand. `torch.save` creates the file itself; unsaved editor buffers are not what Python runs. Always check the file size (`ls -lh`).
-- **Evaluating the wrong split.** I defined `SPLIT = "test"` but the data lines still read the val folders, so the "test" numbers equalled the val numbers exactly. Identical metrics to four decimals were the clue.
-- **Train/eval preprocessing drift.** Training resized with `INTER_AREA`, evaluation used the default. Fixed by building both transforms from shared pieces.
-- **Small Python slips with big effects:** `parser.parse_args` without `()`, a function with no `return`, old code left below a pasted new version, a typo in a package name in `requirements.txt` (`models`, not `modules`).
-- **Environment:** pip package names differ from import names (`cv2` → `opencv-python-headless`), and a full disk blocks installs and saves.
 
 ## Resources
 
