@@ -15,9 +15,17 @@ Final model: U-Net with a ResNet34 encoder (ImageNet pretrained), trained for 25
 
 Validation and test agree within 0.001 IoU. I did no hyperparameter tuning, so the test split was never used to make a decision.
 
+Predictions on two test images (I used the two frames I first ran inference on, not the best ones; per-image IoU in the title):
+
+![Test predictions: image, ground truth and prediction](docs/prediction_examples.jpg)
+
 ### What the errors looked like
 
-I ranked every validation image by IoU, then looked at the worst ones (worst: 0.756, median: 0.874, best: 0.906). There were no catastrophic failures. The remaining error came from:
+I ranked every validation image by IoU, then looked at the worst ones (worst: 0.756, median: 0.874, best: 0.906). The worst image (`20.jpg`), with an error map (green correct, red extra, blue missed):
+
+![Worst validation image with error map](docs/error_analysis_worst.jpg)
+
+There were no catastrophic failures. The remaining error came from:
 
 - **Label noise, not model mistakes.** In one image the model segmented a player that the annotators had missed. It counted as a false positive, but the model was right. The corner flag was segmented by the model and not labelled. Goalkeeper socks (different colour) were sometimes left out.
 - **Edges.** Predicted masks were slightly wider than the labels. At 352×640, boundary pixels are a big share of a small player.
@@ -37,6 +45,10 @@ I chose not to relabel anything, since the dataset is for learning.
 - Football frames, 1920×1080, 512 images with COCO-format polygon annotations (one class: player). I downloaded the dataset from the internet; I did not label it. <!-- TODO: add the dataset source link -->
 - Split 70 / 15 / 15 into 358 train / 76 val / 78 test.
 - The data and trained weights are not in the repo (`.gitignore`).
+
+One training frame: the image, its mask (0 = background, 1 = player) and the mask overlaid on the image:
+
+![Dataset sample: image, mask and overlay](docs/dataset_sample.jpg)
 
 ## How the pipeline works
 
@@ -61,6 +73,10 @@ The images and masks are split 70 / 15 / 15 into train, validation and test with
 
 **3. Augmentation** (`transforms.py`, with Albumentations)
 Training images are randomly altered every time they are loaded, so the model sees many variations of a small dataset: horizontal flips, small rotations/zoom/shifts, brightness and contrast changes, stadium shadows, hue changes, motion blur and small black patches that imitate players hiding each other. Geometric changes are applied to the image and the mask together so they stay aligned; masks are resized with nearest-neighbour so they stay exactly 0 or 1. Validation, test and inference use no random steps, only resize, normalize and tensor conversion.
+
+The same frame, and three random augmentations of it (mask overlay in green, so you can see the mask moves with the image):
+
+![Augmentation examples](docs/augmentations.jpg)
 
 **4. Dataset and DataLoader** (`dataset.py`)
 `get_paths(split)` builds the list of image and mask files for a split and checks that every image has a mask. `SegmentationDataset` reads one image (RGB) and its mask (grayscale), applies the transform, and returns the pair as tensors. The DataLoader groups them into batches and shuffles them for training.
