@@ -9,6 +9,11 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = BASE_DIR / "data_split"
 
+RAW_DIR = BASE_DIR / "data"
+RAW_IMG_DIR = RAW_DIR / "images"
+RAW_MASK_DIR = RAW_DIR / "masks"
+COCO_JSON = BASE_DIR / "annotations" / "instances_default.json"
+
 # Dataset splits (70/15/15)
 TRAIN_IMG_DIR = DATA_DIR / "train" / "images"
 TRAIN_MASK_DIR = DATA_DIR / "train" / "masks"
