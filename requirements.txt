@@ -1,0 +1,9 @@
+torch==2.10.0
+segmentation-models-pytorch==0.6.0
+albumentations==2.0.8
+opencv-python-headless==5.1.0.95
+numpy==2.4.4
+matplotlib==3.10.8
+pillow==12.2.0
+tqdm==4.67.3
+split-folders==0.6.1

@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Data (large, and downlaoded or generated, not source code)
+data/
+data_split/
+annotations/
+imgs/
+
+# Model weights and generated results
+*.pth
+outputs/
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
